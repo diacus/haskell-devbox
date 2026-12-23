@@ -9,22 +9,31 @@ PROJECT_DIR="$(pwd)"
 DEVBOX_DIR="$PROJECT_DIR/.devbox"
 BIN_DIR="$DEVBOX_DIR/bin"
 
+if [ -z "${DEVBOX_SRC_DIR:-}" ]; then
+    # Bootstrap phase: fetch the branch being installed and re-run *its*
+    # install.sh, so installer logic always matches the files installed.
+    TMP_DIR="$(mktemp -d)"
+    echo "▶ Fetching haskell-devbox@$DEVBOX_REF..."
+    curl -L "$REPO_URL/archive/refs/heads/$DEVBOX_REF.tar.gz" -o "$TMP_DIR/repo.tar.gz"
+    tar -xzf "$TMP_DIR/repo.tar.gz" -C "$TMP_DIR"
+    exec env DEVBOX_SRC_DIR="$TMP_DIR/$SUBDIR" bash "$TMP_DIR/$SUBDIR/install.sh"
+fi
+
+SRC_DIR="$DEVBOX_SRC_DIR"
+
 USER_ID=$(id -u)
 GROUP_ID=$(id -g)
 CONTAINER="$(basename $PROJECT_DIR)-devbox"
 SERVICE="devbox"
-TMP_DIR="$(mktemp -d)"
+TMP_DIR="$(dirname "$SRC_DIR")"
 
 
 echo "▶ Bootstrapping $SERVICE..."
 
-curl -L "$REPO_URL/archive/refs/heads/$DEVBOX_REF.tar.gz" -o "$TMP_DIR/repo.tar.gz"
-tar -xzf "$TMP_DIR/repo.tar.gz" -C "$TMP_DIR"
-
 mkdir -p "$DEVBOX_DIR"
-mv "$TMP_DIR/$SUBDIR/Dockerfile" "$DEVBOX_DIR/"
-mv "$TMP_DIR/$SUBDIR/docker-compose.yml" "$DEVBOX_DIR/"
-mv "$TMP_DIR/$SUBDIR/docker-wrapper.sh" "$DEVBOX_DIR/"
+mv "$SRC_DIR/Dockerfile" "$DEVBOX_DIR/"
+mv "$SRC_DIR/docker-compose.yml" "$DEVBOX_DIR/"
+mv "$SRC_DIR/docker-wrapper.sh" "$DEVBOX_DIR/"
 rm -rf "$TMP_DIR"
 
 echo "✔ Devbox files downloaded to .devbox/."

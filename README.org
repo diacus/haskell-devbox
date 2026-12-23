@@ -47,15 +47,35 @@ Inside any directory — an empty one or an existing project:
 curl -L https://raw.githubusercontent.com/diacus/haskell-devbox/main/install.sh | bash
 #+end_src
 
-By default the installer pulls the *main* branch; to test another branch:
+The bootstrap script fetched from the repo always works the same way:
+it downloads the tarball of the branch being installed and then
+immediately re-runs *that branch's own* =install.sh= to do the actual
+installation. This way the installer logic always matches the files
+being installed.
+
+By default the branch is =main=:
 
 #+begin_src bash
-DEVBOX_REF=branch-name bash install.sh
+curl -L https://raw.githubusercontent.com/diacus/haskell-devbox/main/install.sh | bash
 #+end_src
+
+This snippet hardcodes =main= on purpose: it is the stable entry point,
+the one URL guaranteed to exist and to work. To install another branch,
+fetch the installer from that same branch, so nothing depends on =main=:
+
+#+begin_src bash
+export DEVBOX_REF=branch-name
+curl -L "https://raw.githubusercontent.com/diacus/haskell-devbox/refs/heads/$DEVBOX_REF/install.sh" | bash
+#+end_src
+
+(=DEVBOX_REF= is =export=ed so the piped script inherits it; the script
+needs it to fetch the matching branch tarball.)
 
 The installer will:
 
-1. Download the project into a new =.devbox/= directory
+1. Download the branch being installed and re-run that branch's
+   own installer, which copies the project files into a new =.devbox/=
+   directory
 2. Build the Docker image
 3. Start the container
 4. Discover executables inside ~/.ghcup/bin in the container
