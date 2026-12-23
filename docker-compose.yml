@@ -1,3 +1,5 @@
+name: ${CONTAINER}
+
 services:
   devbox:
     build:
@@ -5,10 +7,10 @@ services:
       args:
         UID: ${USER_ID}
         GID: ${GROUP_ID}
-        USERNAME: ${USER}
+        USERNAME: ${USER:-dev}
     container_name: ${CONTAINER}
     volumes:
-      - .:/workspace
+      - ..:/workspace
     working_dir: /workspace
     stdin_open: true
     tty: true

@@ -14,18 +14,23 @@ The idea is simple:
 - Executables are exposed locally via a thin wrapper
 - The environment is declarative and repeatable
 
-No global installations.  
-No system pollution.  
+No global installations.
+No system pollution.
 No “works on my machine”.
+
+Everything the devbox needs lives in a single =.devbox/= directory inside
+your project, so installing it into an existing project is safe (no file
+collisions) and removing it is clean (=devbox uninstall=).
 
 * Features
 
 - Fully isolated Haskell toolchain
 - Container user mapped to your UID/GID
 - Transparent wrapper for ghc, cabal, stack, hlint, etc.
-- Optional direnv integration
-- One-command installation
-- No need to clone the repository
+- All devbox files kept apart in =.devbox/=, never mixed with project files
+- Installable into existing projects without naming collisions
+- Optional direnv integration (the wrapper also works without it)
+- One-command installation, upgrade and uninstall
 
 * Requirements
 
@@ -36,30 +41,45 @@ No “works on my machine”.
 
 * Quick Installation
 
-Inside an empty directory:
+Inside any directory — an empty one or an existing project:
 
 #+begin_src bash
 curl -L https://raw.githubusercontent.com/diacus/haskell-devbox/main/install.sh | bash
 #+end_src
 
+By default the installer pulls the *main* branch; to test another branch:
+
+#+begin_src bash
+DEVBOX_REF=branch-name bash install.sh
+#+end_src
+
 The installer will:
 
-1. Download the project
+1. Download the project into a new =.devbox/= directory
 2. Build the Docker image
 3. Start the container
 4. Discover executables inside ~/.ghcup/bin in the container
-5. Create symlinks in .local/bin/
-6. Generate a .envrc file with the required environment variables
+5. Create symlinks in .devbox/bin/
+6. Create =.devbox/.envrc= with the devbox environment variables
+7. Point the project's root =.envrc= at it (=source_env .devbox/.envrc=,
+   creating =.envrc= if it does not exist, appending one line if it does)
+8. Add =.devbox/= to =.gitignore=
 
 After installation, your directory will contain:
 
 #+begin_example
-.local/bin/
-docker-compose.yml
-Dockerfile
-docker-wrapper.sh
-.envrc
+.devbox/
+  Dockerfile
+  docker-compose.yml
+  docker-wrapper.sh
+  .envrc
+  bin/           (symlinks: ghc, cabal, ..., devbox)
+.envrc           (created or extended, one source_env line)
+.gitignore       (.devbox/ added)
 #+end_example
+
+Your pre-existing files (own Dockerfile, compose stack, .envrc, ...) are
+never modified beyond the single appended line and the gitignore entry.
 
 * Activating the Environment
 
@@ -72,39 +92,63 @@ direnv allow
 This will:
 
 - Export SERVICE, CONTAINER, USER_ID and GROUP_ID
-- Add .local/bin to your PATH automatically
+- Add .devbox/bin to your PATH automatically
 
 If you do not use direnv, manually add:
 
 #+begin_src bash
-export PATH="$PWD/.local/bin:$PATH"
+export PATH="$PWD/.devbox/bin:$PATH"
 #+end_src
 
 * How It Works
 
-The executables inside .local/bin are not real binaries.
+The executables inside .devbox/bin are not real binaries.
 
 They are symlinks to:
 
 #+begin_example
-docker-wrapper.sh
+../docker-wrapper.sh
 #+end_example
 
-The wrapper:
-
-1. Translates host paths to container paths
-2. Executes the corresponding binary inside the container
-3. Forwards stdout and stderr transparently
+The wrapper locates the devbox (git toplevel first, then walking up
+parent directories, looking for =.devbox/docker-compose.yml=), loads the
+devbox environment by itself (direnv not required for this), translates
+host paths to container paths, and executes the corresponding binary
+inside the container, forwarding stdout and stderr transparently.
 
 From your shell’s perspective, ghc appears to be installed locally.
 In reality, it runs entirely inside the devbox container.
+
+* Lifecycle: the devbox command
+
+A =devbox= symlink sits next to ghc, cabal, etc. It manages the
+container:
+
+#+begin_src bash
+devbox up         # start the devbox container
+devbox down       # stop and remove it
+devbox rebuild    # rebuild the image (after editing .devbox/Dockerfile)
+devbox upgrade    # update devbox files from GitHub and rebuild
+devbox uninstall  # remove the container and wipe .devbox/
+#+end_src
+
+=devbox upgrade= by default also pulls the *main* branch; use =DEVBOX_REF=
+to pull another branch:
+
+#+begin_src bash
+DEVBOX_REF=branch-name devbox upgrade
+#+end_src
+
+Upgrade replaces only the files inside =.devbox/=, re-checks the =.envrc=
+and =.gitignore= wiring, rebuilds the image, and refreshes the binary
+symlinks. Your project files are untouched.
 
 * Environment Variables
 
 The installer generates a file:
 
 #+begin_example
-.envrc
+.devbox/.envrc
 #+end_example
 
 With contents similar to:
@@ -112,16 +156,24 @@ With contents similar to:
 #+begin_example
 export USER_ID=...
 export GROUP_ID=...
-export CONTAINER=devbox
+export CONTAINER=<directory-name>-devbox
 export SERVICE=devbox
-export PATH="$PWD/.local/bin:$PATH"
+export PATH="/absolute/path/to/project/.devbox/bin:$PATH"
+#+end_example
+
+The project root =.envrc= contains a single line:
+
+#+begin_example
+source_env .devbox/.envrc
 #+end_example
 
 These variables:
 
 - Ensure correct file ownership inside the container
-- Identify the Docker service
-- Allow the wrapper to function consistently
+- Identify the Docker service and container
+- Put the wrapped tools on your PATH
+- Are also parsed directly by the wrapper, so it works regardless of
+  whether direnv has been run
 
 * Philosophy
 
@@ -137,14 +189,12 @@ The result is stability without friction.
 
 * Uninstall
 
-To stop and remove the container:
+Just:
 
 #+begin_src bash
-docker compose down -v
+devbox uninstall
 #+end_src
 
-To fully clean the directory:
-
-#+begin_src bash
-rm -rf .local .envrc docker-compose.yml Dockerfile docker-wrapper.sh
-#+end_src
+It stops and removes the container, removes the =source_env .devbox/.envrc=
+line from your root =.envrc= (deleting the file if nothing else was in
+it), and deletes =.devbox/= entirely. Your project files are untouched.
